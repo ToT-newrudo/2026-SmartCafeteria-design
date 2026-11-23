@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ja" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f3f4f6">
+  <title>麗澤大学 食堂混雑状況</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="dashboard-header">
+    <div class="update-panel">
+      <p class="update-label"><i class="fa-solid fa-rotate" aria-hidden="true"></i> センサー取得日時</p>
+      <time id="last-updated" class="update-time">データ取得中</time>
+      <p class="connection-status">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="status-indicator" class="status">通信中</span>
+        <span id="time-ago" class="time-ago"></span>
+      </p>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" aria-labelledby="page-title">
+      <h1 id="page-title" class="page-title">
+        <i class="fa-solid fa-utensils" aria-hidden="true"></i>
+        麗澤大学 食堂混雑状況
+      </h1>
+
+      <div class="hero-content">
+        <div class="current-count">
+          <span class="count-label">現在の食堂内の人数</span>
+          <div class="count-value" aria-live="polite">
+            <span id="occupancy-display">--</span>
+            <span class="count-unit">人</span>
+          </div>
+          <p id="occupancy-note" class="occupancy-note" role="status"></p>
+        </div>
+
+        <div class="wait-card">
+          <span class="card-label">
+            <i class="fa-solid fa-clock" aria-hidden="true"></i>
+            待ち時間目安
+          </span>
+          <div class="wait-value" aria-live="polite">
+            <span id="wait-time">--</span>
+            <span class="wait-unit">分</span>
+          </div>
+          <p class="wait-note">人数から算出した目安です</p>
+        </div>
+      </div>
+
+      <a class="scroll-link" href="#chart-section">
+        <span>詳細を見る</span>
+        <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+      </a>
+    </section>
+
+    <section id="chart-section" class="details-section" aria-labelledby="trend-title">
+      <div class="section-heading">
+        <div>
+          <h2 id="trend-title">
+            <i class="fa-solid fa-chart-line" aria-hidden="true"></i>
+            混雑状況の推移
+          </h2>
+          <p>ランチタイム（11:30〜13:30）の人数推移</p>
+        </div>
+        <div class="chart-legend" aria-label="凡例">
+          <span><i class="legend-dot" aria-hidden="true"></i> 実績</span>
+          <span><i class="legend-dash" aria-hidden="true"></i> 予測</span>
+        </div>
+      </div>
+
+      <div class="chart-card">
+        <div class="chart-empty">
+          <i class="fa-solid fa-chart-area" aria-hidden="true"></i>
+          <p class="empty-title">推移データはありません</p>
+          <p class="empty-description">現在のAPIでは最新の人数のみ取得できます。<br>推移データの提供開始後にグラフを表示します。</p>
+        </div>
+      </div>
+
+      <p class="latest-event">最新の通過: <span id="latest-camera">--</span></p>
+    </section>
+  </main>
+
+  <footer class="page-footer">
+    <p>※混雑状況および待ち時間は目安です。実際の状況と誤差が生じる場合があります。</p>
+    <p>&copy; 2026 Reitaku University.</p>
+  </footer>
+
+  <script src="main.js"></script>
+</body>
+</html>
