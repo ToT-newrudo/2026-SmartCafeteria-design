@@ -286,10 +286,6 @@ main {
   border-radius: 999px;
   background: #3b82f6;
 }
-.chart-legend .legend-dash {
-  width: 14px;
-  border-top: 2px dashed #9ca3af;
-}
 
 .chart-card {
   min-height: 280px;
@@ -300,6 +296,13 @@ main {
   border-radius: 18px;
   background: #fff;
   box-shadow: 0 1px 5px rgba(0, 0, 0, 0.03);
+}
+
+.chart-container {
+  position: relative;
+  width: 100%;
+  height: 50vh;
+  min-height: 280px;
 }
 
 .chart-empty {
@@ -428,6 +431,9 @@ main {
   .chart-card {
     min-height: 350px;
     padding: 32px;
+  }
+  .chart-container {
+    min-height: 350px;
   }
   .page-footer {
     padding: 24px 16px;

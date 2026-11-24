@@ -8,8 +8,21 @@ const timeFormatter = new Intl.DateTimeFormat("ja-JP", {
   hour: "2-digit",
   minute: "2-digit"
 });
+const chartTimeFormatter = new Intl.DateTimeFormat("ja-JP", {
+  timeZone: "Asia/Tokyo",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23"
+});
+const chartDateFormatter = new Intl.DateTimeFormat("ja-JP", {
+  timeZone: "Asia/Tokyo",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit"
+});
 
 let realtimeTimerId = null;
+let occupancyChart = null;
 
 async function fetchOccupancyData() {
   const statusEl = document.getElementById("status-indicator");
@@ -107,4 +120,154 @@ function startRealtimeCounter(baseDelaySeconds) {
   realtimeTimerId = setInterval(updateCounter, 1000);
 }
 
+function getJapanDateKey(date) {
+  const parts = chartDateFormatter.formatToParts(date);
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function getMinutesFromMidnight(date) {
+  const parts = chartTimeFormatter.formatToParts(date);
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, Number(value)]));
+  return values.hour * 60 + values.minute;
+}
+
+function showChartMessage(title, description) {
+  document.getElementById("chart-empty-title").textContent = title;
+  document.getElementById("chart-empty-description").textContent = description;
+  document.getElementById("chart-empty").hidden = false;
+  document.getElementById("chart-container").hidden = true;
+  document.getElementById("chart-date").textContent = "";
+}
+
+async function loadOccupancyHistory() {
+  try {
+    const response = await fetch("data/history.json", { cache: "no-store" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+    const history = await response.json();
+    if (!Array.isArray(history)) {
+      throw new Error("記録データの形式が正しくありません");
+    }
+
+    const records = history
+      .filter((record) =>
+        record &&
+        typeof record.timestamp === "string" &&
+        typeof record.occupancy === "number" &&
+        Number.isFinite(record.occupancy) &&
+        record.occupancy >= 0
+      )
+      .map((record) => ({ ...record, date: new Date(record.timestamp) }))
+      .filter((record) =>
+        !Number.isNaN(record.date.getTime()) &&
+        getMinutesFromMidnight(record.date) >= 11 * 60 + 30 &&
+        getMinutesFromMidnight(record.date) <= 13 * 60 + 30
+      );
+
+    if (records.length === 0) {
+      if (occupancyChart) {
+        occupancyChart.destroy();
+        occupancyChart = null;
+      }
+      showChartMessage(
+        "推移データはありません",
+        "ランチタイムの記録がまだありません。記録が追加されるとグラフに表示されます。"
+      );
+      return;
+    }
+
+    const latestDate = records.reduce((latest, record) =>
+      getJapanDateKey(record.date) > latest ? getJapanDateKey(record.date) : latest,
+      ""
+    );
+    const latestDayRecords = records
+      .filter((record) => getJapanDateKey(record.date) === latestDate)
+      .sort((a, b) => a.date - b.date);
+    const points = latestDayRecords.map((record) => ({
+      x: getMinutesFromMidnight(record.date),
+      y: record.occupancy
+    }));
+
+    document.getElementById("chart-empty").hidden = true;
+    document.getElementById("chart-container").hidden = false;
+    document.getElementById("chart-date").textContent = `${latestDate}の記録`;
+
+    if (occupancyChart) {
+      occupancyChart.data.datasets[0].data = points;
+      occupancyChart.update();
+      return;
+    }
+
+    const context = document.getElementById("occupancy-chart").getContext("2d");
+    occupancyChart = new Chart(context, {
+      type: "line",
+      data: {
+        datasets: [{
+          label: "食堂内の人数",
+          data: points,
+          borderColor: "rgb(59, 130, 246)",
+          backgroundColor: "rgba(59, 130, 246, 0.1)",
+          borderWidth: 3,
+          fill: true,
+          tension: 0.4,
+          pointRadius: 2,
+          pointHitRadius: 10
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: {
+          mode: "index",
+          intersect: false
+        },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              title: (items) => {
+                const minutes = items[0].parsed.x;
+                return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+              },
+              label: (context) => `${context.parsed.y} 人`
+            }
+          }
+        },
+        scales: {
+          x: {
+            type: "linear",
+            min: 11 * 60 + 30,
+            max: 13 * 60 + 30,
+            ticks: {
+              stepSize: 15,
+              callback: (value) => `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`,
+              font: { family: "'Noto Sans JP', sans-serif" }
+            },
+            grid: { display: false }
+          },
+          y: {
+            beginAtZero: true,
+            title: {
+              display: true,
+              text: "人数 (人)",
+              font: { family: "'Noto Sans JP', sans-serif" }
+            },
+            grid: { color: "rgba(0, 0, 0, 0.05)" },
+            ticks: { font: { family: "'Noto Sans JP', sans-serif" } }
+          }
+        }
+      }
+    });
+  } catch (error) {
+    console.error("推移データの取得エラー:", error);
+    showChartMessage(
+      "推移データを読み込めませんでした",
+      "時間をおいて再読み込みしてください。"
+    );
+  }
+}
+
 fetchOccupancyData();
+loadOccupancyHistory();
+setInterval(loadOccupancyHistory, 5 * 60 * 1000);

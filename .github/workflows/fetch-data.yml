@@ -1,0 +1,85 @@
+name: Fetch cafeteria occupancy
+
+on:
+  schedule:
+    - cron: "30-59/5 2 * * *"
+    - cron: "*/5 3 * * *"
+    - cron: "0-30/5 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fetch-cafeteria-occupancy
+  cancel-in-progress: false
+
+jobs:
+  fetch-data:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Fetch and record occupancy
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import path from "node:path";
+
+          const timezone = "Asia/Tokyo";
+          const now = new Date();
+          const parts = new Intl.DateTimeFormat("en-CA", {
+            timeZone: timezone,
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+            hourCycle: "h23"
+          }).formatToParts(now);
+          const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+          const minuteOfDay = Number(values.hour) * 60 + Number(values.minute);
+
+          if (minuteOfDay < 690 || minuteOfDay >= 815) {
+            console.log("Outside the lunch recording window; skipping.");
+            process.exit(0);
+          }
+
+          const slotMinute = Math.floor(minuteOfDay / 5) * 5;
+          const timestamp = `${values.year}-${values.month}-${values.day}T${String(Math.floor(slotMinute / 60)).padStart(2, "0")}:${String(slotMinute % 60).padStart(2, "0")}:00+09:00`;
+          const source = fs.readFileSync("main.js", "utf8");
+          const apiUrl = source.match(/const API_URL = "([^"]+)";/)?.[1];
+          if (!apiUrl) throw new Error("Could not find API_URL in main.js");
+
+          const response = await fetch(apiUrl, { signal: AbortSignal.timeout(15000) });
+          if (!response.ok) throw new Error(`Occupancy API returned HTTP ${response.status}`);
+          const data = await response.json();
+          const occupancy = Number(data?.estimated_occupancy);
+          if (data?.estimated_occupancy == null || !Number.isFinite(occupancy) || occupancy < 0) {
+            throw new Error("Occupancy API returned an invalid estimated_occupancy");
+          }
+
+          const historyPath = path.join("data", "history.json");
+          const history = JSON.parse(fs.readFileSync(historyPath, "utf8"));
+          if (!Array.isArray(history)) throw new Error("data/history.json must contain a JSON array");
+          if (history.some((record) => record?.timestamp === timestamp)) {
+            console.log(`A record already exists for ${timestamp}; skipping.`);
+            process.exit(0);
+          }
+
+          history.push({ timestamp, occupancy });
+          history.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+          fs.writeFileSync(historyPath, `${JSON.stringify(history, null, 2)}\n`);
+          console.log(`Recorded ${occupancy} people at ${timestamp}.`);
+          NODE
+
+      - name: Commit updated history
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/history.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Record cafeteria occupancy"
+            git push
+          fi
