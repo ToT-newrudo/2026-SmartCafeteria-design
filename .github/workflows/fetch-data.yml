@@ -2,9 +2,7 @@ name: Fetch cafeteria occupancy
 
 on:
   schedule:
-    - cron: "30-59/5 2 * * *"
-    - cron: "*/5 3 * * *"
-    - cron: "0-30/5 4 * * *"
+    - cron: "20 2 * * *"
   workflow_dispatch:
 
 permissions:
@@ -17,6 +15,7 @@ concurrency:
 jobs:
   fetch-data:
     runs-on: ubuntu-latest
+    timeout-minutes: 150
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -26,52 +25,105 @@ jobs:
           node --input-type=module <<'NODE'
           import fs from "node:fs";
           import path from "node:path";
+          import { execFileSync } from "node:child_process";
 
           const timezone = "Asia/Tokyo";
-          const now = new Date();
-          const parts = new Intl.DateTimeFormat("en-CA", {
+          const startMinute = 11 * 60 + 20;
+          const endMinute = 13 * 60 + 30;
+          const clockFormatter = new Intl.DateTimeFormat("en-CA", {
             timeZone: timezone,
             year: "numeric",
             month: "2-digit",
             day: "2-digit",
             hour: "2-digit",
             minute: "2-digit",
+            second: "2-digit",
             hourCycle: "h23"
-          }).formatToParts(now);
-          const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
-          const minuteOfDay = Number(values.hour) * 60 + Number(values.minute);
-
-          if (minuteOfDay < 690 || minuteOfDay >= 815) {
-            console.log("Outside the lunch recording window; skipping.");
-            process.exit(0);
-          }
-
-          const slotMinute = Math.floor(minuteOfDay / 5) * 5;
-          const timestamp = `${values.year}-${values.month}-${values.day}T${String(Math.floor(slotMinute / 60)).padStart(2, "0")}:${String(slotMinute % 60).padStart(2, "0")}:00+09:00`;
+          });
+          const getTokyoTime = () => Object.fromEntries(
+            clockFormatter.formatToParts(new Date()).map(({ type, value }) => [type, value])
+          );
           const source = fs.readFileSync("main.js", "utf8");
           const apiUrl = source.match(/const API_URL = "([^"]+)";/)?.[1];
           if (!apiUrl) throw new Error("Could not find API_URL in main.js");
 
-          const response = await fetch(apiUrl, { signal: AbortSignal.timeout(15000) });
-          if (!response.ok) throw new Error(`Occupancy API returned HTTP ${response.status}`);
-          const data = await response.json();
-          const occupancy = Number(data?.estimated_occupancy);
-          if (data?.estimated_occupancy == null || !Number.isFinite(occupancy) || occupancy < 0) {
-            throw new Error("Occupancy API returned an invalid estimated_occupancy");
-          }
-
           const historyPath = path.join("data", "history.json");
           const history = JSON.parse(fs.readFileSync(historyPath, "utf8"));
           if (!Array.isArray(history)) throw new Error("data/history.json must contain a JSON array");
-          if (history.some((record) => record?.timestamp === timestamp)) {
-            console.log(`A record already exists for ${timestamp}; skipping.`);
-            process.exit(0);
+
+          execFileSync("git", ["config", "user.name", "github-actions[bot]"]);
+          execFileSync("git", ["config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"]);
+
+          const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+          let lastRecordedSlot = startMinute - 5;
+          let failedAttempts = 0;
+
+          while (true) {
+            const values = getTokyoTime();
+            const minuteOfDay = Number(values.hour) * 60 + Number(values.minute);
+            const seconds = Number(values.second);
+
+            if (minuteOfDay < startMinute) {
+              console.log("Recording has not started yet; skipping this run.");
+              break;
+            }
+            if (minuteOfDay > endMinute) {
+              console.log("Recording window has ended.");
+              break;
+            }
+
+            const slotMinute = Math.floor(minuteOfDay / 5) * 5;
+            if (slotMinute > lastRecordedSlot) {
+              lastRecordedSlot = slotMinute;
+              const timestamp = `${values.year}-${values.month}-${values.day}T${String(Math.floor(slotMinute / 60)).padStart(2, "0")}:${String(slotMinute % 60).padStart(2, "0")}:00+09:00`;
+
+              try {
+                const response = await fetch(apiUrl, { signal: AbortSignal.timeout(15000) });
+                if (!response.ok) throw new Error(`Occupancy API returned HTTP ${response.status}`);
+                const data = await response.json();
+                const occupancy = Number(data?.estimated_occupancy);
+                if (data?.estimated_occupancy == null || !Number.isFinite(occupancy) || occupancy < 0) {
+                  throw new Error("Occupancy API returned an invalid estimated_occupancy");
+                }
+
+                if (history.some((record) => record?.timestamp === timestamp)) {
+                  console.log(`A record already exists for ${timestamp}; skipping.`);
+                } else {
+                  history.push({ timestamp, occupancy });
+                  history.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+                  fs.writeFileSync(historyPath, `${JSON.stringify(history, null, 2)}\n`);
+                  execFileSync("git", ["add", historyPath], { stdio: "inherit" });
+                  execFileSync("git", ["commit", "-m", `Record cafeteria occupancy ${timestamp}`], { stdio: "inherit" });
+                  execFileSync("git", ["push"], { stdio: "inherit" });
+                  console.log(`Recorded ${occupancy} people at ${timestamp}.`);
+                }
+              } catch (error) {
+                failedAttempts += 1;
+                const message = error instanceof Error ? error.message : String(error);
+                console.error(`Failed to record ${timestamp}: ${message}`);
+                console.log(`::warning::Failed to record occupancy for ${timestamp}`);
+              }
+
+              if (slotMinute === endMinute) break;
+            }
+
+            const nextValues = getTokyoTime();
+            const nextMinuteOfDay = Number(nextValues.hour) * 60 + Number(nextValues.minute);
+            if (nextMinuteOfDay > endMinute) break;
+
+            const nextSlotMinute = Math.floor(nextMinuteOfDay / 5) * 5;
+            if (nextSlotMinute > lastRecordedSlot) continue;
+
+            const nextBoundary = (Math.floor(nextMinuteOfDay / 5) + 1) * 5;
+            const waitMilliseconds = (
+              (nextBoundary - nextMinuteOfDay) * 60 - Number(nextValues.second)
+            ) * 1000;
+            await sleep(Math.max(1000, waitMilliseconds));
           }
 
-          history.push({ timestamp, occupancy });
-          history.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
-          fs.writeFileSync(historyPath, `${JSON.stringify(history, null, 2)}\n`);
-          console.log(`Recorded ${occupancy} people at ${timestamp}.`);
+          if (failedAttempts > 0) {
+            console.log(`::warning::${failedAttempts} occupancy request(s) failed during this run`);
+          }
           NODE
 
       - name: Commit updated history
@@ -81,5 +133,5 @@ jobs:
           git add data/history.json
           if ! git diff --cached --quiet; then
             git commit -m "Record cafeteria occupancy"
-            git push
           fi
+          git push

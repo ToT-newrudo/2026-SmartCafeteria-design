@@ -1,4 +1,4 @@
-const API_URL = "https://script.googleusercontent.com/a/macros/reitaku.jp/echo?user_content_key=AUkAhnTkXC94s7YPmFKd7jqu9lQ-nKxwdXUFfulb_zLRDybNziTD_YoWIs43MLoTh1qKpmM7-08vEwKVflWuGrOV0N87Be_36a9vKdX5dSFb7XtDkeChs24EyeBYdTEQfyExv2hpehKxju4CkYC89lw_Cz_9VosvUGrQq_iN4fENr5YQUAt-6mdtRPYA4BqGyNLGb3Q-MF5rd0v3EXjJWFEUYIuaaW8_rzWdpQdqPns4eGmCav0pEjWlPHpxffeo0P1LQ0g4iknAYbfAuNKPZFL3cjkVaZzZsoRqpq0Ft7yN&lib=MAcJNVk75P0BPB0fKS9FwgvvOKwZvBrYP"; // 運用担当から共有された /exec URLに書き換え
+const API_URL = "https://script.google.com/macros/s/AKfycbwUExowpylNE1fwuEag3YMlsclU6iJoIM75OG5P6iL56SvkAwJXjPaw9_0e_M8bZbib4w/exec"; // 運用担当から共有された /exec URLに書き換え
 
 const timeFormatter = new Intl.DateTimeFormat("ja-JP", {
   timeZone: "Asia/Tokyo",
